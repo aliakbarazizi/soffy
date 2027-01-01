@@ -4662,7 +4662,7 @@ dependencies = [
 
 [[package]]
 name = "soffy"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "keyring",
  "serde",
@@ -4682,7 +4682,7 @@ dependencies = [
 
 [[package]]
 name = "soffy-core"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "aes 0.9.4",
  "aes-gcm",
@@ -4710,7 +4710,7 @@ dependencies = [
 
 [[package]]
 name = "soffy-net"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.4",
