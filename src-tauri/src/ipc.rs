@@ -4,6 +4,7 @@
 
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::Serialize;
@@ -20,8 +21,8 @@ use soffy_core::vault::sshconfig::import_ssh_config;
 use soffy_core::vault::{KeyCache, VaultEvent, VaultStore};
 use soffy_core::{AppError, Result};
 use soffy_net::sync::{
-    self, ClientSettings, GoogleAccount, GoogleAuth, SyncService, SystemAccount, SystemAuth,
-    SystemSignIn, TokenStore,
+    self, ClientSettings, GoogleAccount, GoogleAuth, GoogleClient, SyncService, SystemAccount,
+    SystemAuth, SystemSignIn, TokenStore,
 };
 use soffy_net::update::UpdateChecker;
 use tokio::sync::broadcast::error::RecvError;
@@ -48,9 +49,14 @@ pub struct Setup {
 
 /// How this device signs in to Google.
 pub enum GoogleSignIn {
-    /// In the browser, with the client the person entered. What the sign-in
-    /// leaves behind goes to the OS keychain.
-    Browser(Arc<dyn TokenStore>),
+    /// In the browser, with the client this build carries or the one the
+    /// person entered.
+    Browser {
+        /// Where the sign-in leaves what it needs next time: the OS keychain.
+        tokens: Arc<dyn TokenStore>,
+        /// The client this build was given when it was made, if any.
+        built_in: Option<GoogleClient>,
+    },
     /// On the system's own account sheet, as Android has one: no client to
     /// enter, and nothing of Google's to keep.
     System(Arc<dyn SystemSignIn>),
@@ -65,7 +71,8 @@ pub struct Services {
     sftp: SftpManager,
     forwards: ForwardManager,
     sync: Arc<SyncService>,
-    /// The Google client the person entered. None where the system signs in.
+    /// The Google client of the build and the one the person entered. None
+    /// where the system signs in.
     clients: Option<Arc<ClientSettings>>,
     updates: Arc<UpdateChecker>,
     /// Local paths that may be uploaded: the ones the person chose in the file
@@ -79,6 +86,8 @@ pub struct Services {
     /// is only the app's own interface. A path it never showed is still
     /// refused.
     shown: Mutex<Shown>,
+    /// Whether the window fills the screen, as the page was last told.
+    maximized: AtomicBool,
     relay: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -192,11 +201,13 @@ impl Services {
 
         let sync_state = data_dir.join("sync.json");
         let (clients, sync) = match google {
-            GoogleSignIn::Browser(tokens) => {
-                // Each person enters their own Google client (id + secret);
-                // nothing is baked into the build, so the installers carry no
-                // secret of ours.
-                let clients = Arc::new(ClientSettings::new(data_dir.join("google-client.json")));
+            GoogleSignIn::Browser { tokens, built_in } => {
+                // The client of the build, unless the person entered their
+                // own (id + secret): that one is kept in this file.
+                let clients = Arc::new(
+                    ClientSettings::new(data_dir.join("google-client.json"))
+                        .with_built_in(built_in),
+                );
                 clients.load().await;
                 let auth = GoogleAuth::new(
                     {
@@ -250,6 +261,7 @@ impl Services {
             updates: Arc::new(updates),
             uploadable: Mutex::default(),
             shown: Mutex::default(),
+            maximized: AtomicBool::new(false),
             relay: Mutex::default(),
         });
 
@@ -298,7 +310,7 @@ impl Services {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// The Google client the person entered, where there is one to enter.
+    /// The Google clients, where sign-in goes through one.
     fn clients(&self) -> Result<&ClientSettings> {
         self.clients
             .as_deref()
@@ -384,6 +396,15 @@ impl Services {
     /// The window was put away: the periodic poll can rest.
     pub fn window_minimized(&self, minimized: bool) {
         self.sync.set_minimized(minimized);
+    }
+
+    /// The window fills the screen, or no longer does: its own maximize
+    /// button shows the other picture. A window being resized reports every
+    /// step, so the page hears of it only when this changed.
+    pub fn window_maximized(&self, maximized: bool) {
+        if self.maximized.swap(maximized, Ordering::Relaxed) != maximized {
+            self.event("window:maximized", Value::from(maximized));
+        }
     }
 
     /// The person chose these files in a dialog or dropped them on the window.
@@ -695,6 +716,12 @@ impl Services {
                     .map_err(system)?,
             ),
 
+            // ---------- window ----------
+            // The page's own window buttons, where it draws the title bar.
+            "window:minimize" => done(self.platform.window_minimize()),
+            "window:toggleMaximize" => done(self.platform.window_toggle_maximize()),
+            "window:close" => done(self.platform.window_close()),
+
             _ => Err(AppError::new("FORBIDDEN", "Unknown channel.")),
         }
     }
@@ -716,8 +743,8 @@ impl Services {
         ))
     }
 
-    /// Downloads the newer release's installer, opens it, then quits so the
-    /// person can replace this running copy.
+    /// Downloads the newer release's installer and opens it. A computer then
+    /// quits, so the person can replace this running copy.
     async fn download_update(&self) -> Result<()> {
         let downloads = self.platform.download_dir().ok_or_else(|| {
             invalid("This device has no Downloads folder to save the installer in.")
@@ -736,7 +763,9 @@ impl Services {
                 |file: &Path| self.platform.open_path(file),
             )
             .await?;
-        if opened.is_some() {
+        // A phone's installer replaces the app itself, and the person may
+        // still say no to it: Soffy stays open there.
+        if opened.is_some() && cfg!(desktop) {
             self.platform.quit_soon();
         }
         Ok(())

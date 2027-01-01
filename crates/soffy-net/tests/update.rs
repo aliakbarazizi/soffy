@@ -191,8 +191,16 @@ fn names_the_installer_for_each_system() {
         name("linux", "aarch64").as_deref(),
         Some("Soffy-linux-arm64.AppImage")
     );
-    // Phones get the app from elsewhere; other systems get none.
-    assert_eq!(name("android", "aarch64"), None);
+    // One APK for every Android phone, whatever its processor.
+    assert_eq!(
+        name("android", "aarch64").as_deref(),
+        Some("Soffy-android.apk")
+    );
+    assert_eq!(
+        name("android", "x86_64").as_deref(),
+        Some("Soffy-android.apk")
+    );
+    // Other systems get none.
     assert_eq!(name("ios", "aarch64"), None);
     assert_eq!(name("solaris", "x86_64"), None);
 }

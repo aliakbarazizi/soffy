@@ -24,6 +24,8 @@ struct Standin {
     clipboard: Mutex<String>,
     home: Mutex<Option<PathBuf>>,
     quit: Mutex<bool>,
+    /// What the window's own buttons asked for, in order.
+    window: Mutex<Vec<&'static str>>,
 }
 
 impl Platform for Standin {
@@ -72,6 +74,18 @@ impl Platform for Standin {
     fn quit_soon(&self) {
         *self.quit.lock().unwrap() = true;
     }
+
+    fn window_minimize(&self) {
+        self.window.lock().unwrap().push("minimize");
+    }
+
+    fn window_toggle_maximize(&self) {
+        self.window.lock().unwrap().push("toggle maximize");
+    }
+
+    fn window_close(&self) {
+        self.window.lock().unwrap().push("close");
+    }
 }
 
 struct NoTokens;
@@ -113,7 +127,10 @@ struct App {
 impl App {
     /// On a computer: Google sign-in goes through the browser.
     async fn start() -> Self {
-        let google = GoogleSignIn::Browser(Arc::new(NoTokens));
+        let google = GoogleSignIn::Browser {
+            tokens: Arc::new(NoTokens),
+            built_in: None,
+        };
         Self::start_in(tempfile::tempdir().unwrap(), google).await
     }
 
@@ -572,6 +589,28 @@ async fn answers_for_the_app_itself() {
 }
 
 #[tokio::test]
+async fn works_the_window_buttons_and_says_when_the_window_fills_the_screen() {
+    let app = App::start().await;
+    for channel in ["window:minimize", "window:toggleMaximize", "window:close"] {
+        assert_eq!(app.ok(channel, json!([])).await, Value::Null);
+    }
+    assert_eq!(
+        *app.system.window.lock().unwrap(),
+        ["minimize", "toggle maximize", "close"]
+    );
+
+    // A window reports its size at every step of a resize: the page hears
+    // only of the change.
+    for maximized in [false, true, true, false] {
+        app.services.window_maximized(maximized);
+    }
+    assert_eq!(app.event("window:maximized").await, true);
+    assert_eq!(app.event("window:maximized").await, false);
+    let events = app.system.events.lock().unwrap();
+    assert!(events.iter().all(|(name, _)| *name != "window:maximized"));
+}
+
+#[tokio::test]
 async fn describes_sync_and_takes_a_google_client() {
     let app = App::start().await;
     assert_eq!(
@@ -606,6 +645,41 @@ async fn describes_sync_and_takes_a_google_client() {
     // Not signed in: syncing is a no-op that says so in the status, not an error.
     let status = app.ok("sync:now", json!([])).await;
     assert_eq!(status["signedIn"], false);
+}
+
+#[tokio::test]
+async fn uses_the_google_client_of_the_build_until_another_is_entered() {
+    let id = "123456789012-builtbuiltbuiltbuiltbuiltbuilt00.apps.googleusercontent.com";
+    let built_in = soffy_net::sync::check_client(id, "GOCSPX-stand-in-secret-111111111");
+    let google = GoogleSignIn::Browser {
+        tokens: Arc::new(NoTokens),
+        built_in: built_in.ok(),
+    };
+    let app = App::start_in(tempfile::tempdir().unwrap(), google).await;
+    assert_eq!(
+        app.ok("sync:status", json!([])).await,
+        json!({
+            "configured": true, "client": "builtin", "clientId": id, "signedIn": false,
+            "account": null, "state": "idle", "lastSyncAt": null, "error": null
+        })
+    );
+
+    let own = "123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com";
+    let status = app
+        .ok(
+            "sync:setClient",
+            json!([own, "GOCSPX-stand-in-secret-000000000"]),
+        )
+        .await;
+    assert_eq!(status["client"], "custom");
+    assert_eq!(status["clientId"], own);
+
+    // Removing their own gives the build's back, and it was never written down.
+    let status = app.ok("sync:clearClient", json!([])).await;
+    assert_eq!(status["configured"], true);
+    assert_eq!(status["client"], "builtin");
+    assert_eq!(status["clientId"], id);
+    assert!(!app.dir.path().join("data/google-client.json").exists());
 }
 
 #[tokio::test]

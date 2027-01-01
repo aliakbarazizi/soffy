@@ -44,29 +44,39 @@ Run `pnpm typecheck && pnpm test && cargo test --workspace` before proposing any
     `AccessTokens`, + OAuth loopback/PKCE), `system.rs` (`SystemSignIn`: a
     sign-in the system does itself, as on Android; `SystemAuth` stores no
     token, only a marker that this device is signed in), `service.rs`
-    (`sync_once` + scheduling), `client.rs` (Google client id/secret settings).
+    (`sync_once` + scheduling), `client.rs` (`ClientSettings`: the Google
+    client a build carries and the one a person enters, which takes its place).
   - `update.rs` — checks GitHub for a newer release and downloads the matching
     installer for the person to open. **No silent auto-update.**
 - **src-tauri** — the shell.
   - `ipc.rs` — `Services`: builds everything, relays events, and answers every
     request of the page in `handle` (one `match` arm per channel). Its
-    `GoogleSignIn` says how this device signs in: `Browser` (desktop, own
-    client) or `System` (Android).
+    `GoogleSignIn` says how this device signs in: `Browser` (desktop, with the
+    client built in or the one the person entered) or `System` (Android).
   - `platform.rs` — `Platform`: what the app needs from the system (window,
-    dialogs, clipboard, browser). `shell.rs` is the Tauri one; tests and the
-    end-to-end bridge put a stand-in there.
+    dialogs, clipboard, browser, and what the page's own minimize, maximize
+    and close buttons do on Windows, where the tab bar is the title bar).
+    `shell.rs` is the Tauri one; tests and the end-to-end bridge put a
+    stand-in there.
   - `prompts.rs` (questions raised while connecting), `keychain.rs` (OS
-    keychain), `menu.rs`, `lib.rs` (the window and the two Tauri commands).
+    keychain), `menu.rs` (the menu of macOS; Windows and Linux have none),
+    `lib.rs` (the window and the two Tauri commands).
+  - `build.rs` — gives the compiler the Google client a build carries:
+    `SOFFY_GOOGLE_CLIENT_ID` and `SOFFY_GOOGLE_CLIENT_SECRET`, from the
+    environment or the git-ignored `.env` (the environment wins). `lib.rs`
+    reads them with `option_env!`; with neither, the build carries no client.
   - `gen/android/app/src/main/java/app/soffy/` — the Android side, by hand:
     `MainActivity.kt` (system bars, Back, permissions, and `soffyShell`: what
     the page tells the shell), `KeepAlive.kt` (the foreground service that
     keeps open sessions and tunnels connected while the app is in the
     background; Android cuts the network of an app that is not in front),
     `KeystorePlugin.kt` with `keystore.rs` ("stay unlocked" on a phone: the
-    vault key sealed by the Android Keystore) and `GoogleSignInPlugin.kt`
+    vault key sealed by the Android Keystore), `GoogleSignInPlugin.kt`
     with `google.rs` (Google sign-in on the system's account sheet: Play
     services hand out the access tokens for Drive, so there is no browser,
-    no client ID and no stored token).
+    no client ID and no stored token) and `InstallerPlugin.kt` with
+    `installer.rs` ("Download & install" on a phone: the downloaded APK goes
+    to Android's installer, which asks the person).
 - **src** — the React UI. `api.ts` is the only seam to the core: typed
   `call()` / `on()`. `store.ts` (zustand) is the single place that subscribes to
   events. `pages/`, `sessions/`, `screens/Gate.tsx` (lock / create / restore),
@@ -104,11 +114,17 @@ granted no other Tauri API except dragging the window.
 - The vault file format (`soffy-vault` v1) and the JSON of its records are
   fixed: `crates/soffy-core/tests/fixtures/vault-v1.json` must keep opening.
 - **Secrets stay local.** Never log or print passphrases, passwords, private
-  keys, or the Google client secret. Do **not** bake the Google client secret
-  into installers — each user enters their own. Android has neither client ID
-  nor secret: Google knows a build by its package name and signing
-  certificate, registered as an OAuth client of type Android in the same Cloud
-  project as the desktop client (the hidden Drive folder belongs to the project).
+  keys, or the Google client secret.
+- The released desktop installers carry the maintainer's Google client (ID and
+  secret), so people sign in without a Cloud project of their own. It is given
+  at build time only (`.env`, the environment, or the repository secrets
+  `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `release.yml`): never
+  commit it, and never log or print it. A build without it must keep working
+  with a client the person enters, which also takes the place of a built-in
+  one. Android has neither client ID nor secret: Google knows a build by its
+  package name and signing certificate, registered as an OAuth client of type
+  Android in the same Cloud project as the desktop client (the hidden Drive
+  folder belongs to the project).
 - The repo is public: keep personal data and real host data out of code, tests,
   fixtures and screenshots.
 - `SOFFY_DATA_DIR=<folder>` keeps a trial run away from the real vault.
@@ -143,5 +159,5 @@ release is a higher version than the running one.
 - **Commit, push, tag or release without the owner's explicit "confirm."** Ask
   first, every time.
 - Re-propose decisions already made against: a CLI instead of the GUI,
-  per-device keys, git-based sync, a visible Drive folder, baking the Google
-  secret into installers, or a second codebase per platform.
+  per-device keys, git-based sync, a visible Drive folder, or a second
+  codebase per platform.

@@ -241,10 +241,11 @@ export interface Transfer {
 // ---------- sync ----------
 
 /**
- * Where the Google client ID comes from: the person using it, the system (a
- * phone names the app to Google itself, so there is none to enter), or nowhere yet.
+ * Where the Google client ID comes from: the build, the person using it, the
+ * system (a phone names the app to Google itself, so there is none to enter),
+ * or nowhere yet.
  */
-export type GoogleClientSource = 'none' | 'custom' | 'system'
+export type GoogleClientSource = 'none' | 'builtin' | 'custom' | 'system'
 
 export interface SyncStatus {
   /** There is a way to sign in: a Google client ID, or the system's own sign-in. */

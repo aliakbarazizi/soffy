@@ -17,6 +17,13 @@ name: Release
 #   ANDROID_KEYSTORE (a keystore, base64), ANDROID_KEYSTORE_PASSWORD
 #     Also build an Android APK and sign it. Without the keystore that job is
 #     skipped.
+#   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET (an OAuth client of type "Desktop
+#   app")
+#     Built into the desktop installers, so the people who install them sign
+#     in to Google without a Cloud project of their own. Without the two the
+#     installers carry no client, and each person enters their own. The APK
+#     takes neither: Google knows it by its package name and the certificate
+#     of the keystore, which belongs in the same Cloud project.
 
 on:
   push:
@@ -156,9 +163,14 @@ jobs:
       #   notary secrets are there too.
       #   Without: signed ad hoc ("-"), which Apple Silicon needs to run the
       #   app at all.
+      #
+      # The Google client reaches the build under the names the build reads
+      # (src-tauri/build.rs). Empty, as without the secrets, counts as none.
       - name: Build (macOS)
         if: runner.os == 'macOS'
         env:
+          SOFFY_GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          SOFFY_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
           MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
           NOTARY_ID: ${{ secrets.APPLE_ID }}
@@ -182,6 +194,9 @@ jobs:
 
       - name: Build (Windows, Linux)
         if: runner.os != 'macOS'
+        env:
+          SOFFY_GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          SOFFY_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         run: pnpm tauri build --target "$TARGET"
 
       # The name carries no version, so releases/latest/download/<name> is

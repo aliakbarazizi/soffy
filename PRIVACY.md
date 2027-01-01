@@ -1,6 +1,6 @@
 # Soffy privacy policy
 
-Last updated: 1 January 2027
+Last updated: 2 January 2027
 
 Soffy is an SSH client. It runs on your own computer or phone. There is no Soffy server, no account with us, no analytics and no advertising. The people who make Soffy never receive your hosts, passwords, keys, files or your Google account details.
 
@@ -31,7 +31,7 @@ Sync is off until you sign in to Google in Soffy. When it is on:
 
 Soffy's use of information received from Google APIs adheres to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements.
 
-On a computer, sign-in goes through the Google client ID you enter in Settings; none is built into Soffy. It is kept in Soffy's data folder on that computer and is not part of the vault. On Android no client ID is entered: Google recognises the app by its package name and the certificate that signed it, and sign-in goes through the Google Cloud project where that certificate is registered. That is your own project if you built or signed the app yourself. The owner of a project sees usage figures from Google, such as the number of requests, and nothing of your vault.
+On a computer, sign-in goes through a Google client ID. A released installer has one built in, which belongs to the Google Cloud project of whoever built it: for the releases on GitHub, Soffy's maintainer. You can enter one of your own in Settings instead; it is kept in Soffy's data folder on that computer and is not part of the vault. On Android no client ID is entered: Google recognises the app by its package name and the certificate that signed it, and sign-in goes through the Google Cloud project where that certificate is registered. For a released APK that is the project of its release, and your own if you built or signed the app yourself. Whichever project it is, the vault goes to your own Google Drive. The owner of a project sees usage figures from Google, such as the number of requests, and nothing of your vault.
 
 ## Other connections Soffy makes
 

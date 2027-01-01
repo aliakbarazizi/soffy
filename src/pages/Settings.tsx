@@ -1,6 +1,6 @@
-import { Cloud, CloudOff, Lock, RefreshCw, TriangleAlert, X } from 'lucide-react'
+import { CircleArrowUp, Cloud, CloudOff, Lock, RefreshCw, TriangleAlert, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { importSshConfig, lockVault } from '../actions'
+import { importSshConfig, installUpdate, lockVault } from '../actions'
 import { call, errorText, isCancelled } from '../api'
 import { GoogleClientForm } from '../components/GoogleClient'
 import { attempt, useApp } from '../store'
@@ -21,7 +21,7 @@ function ClientRow(): ReactNode {
     const ok = await ask({
       title: 'Remove your Google client?',
       message: sync.signedIn
-        ? 'This device is signed out of Google and stops syncing. The vault stays on this device.'
+        ? 'This device is signed out of Google and stops syncing until you sign in again. The vault stays on this device.'
         : 'Soffy forgets this client ID. The vault stays on this device.',
       confirmLabel: 'Remove'
     })
@@ -49,17 +49,24 @@ function ClientRow(): ReactNode {
   return (
     <div className="client-row">
       <span className="muted">Google client</span>
-      {sync.clientId && (
-        <span className="mono muted truncate selectable" title={sync.clientId}>
-          {sync.clientId}
-        </span>
+      {/* The one of the build is nobody's to remove, only to replace. */}
+      {sync.client === 'builtin' ? (
+        <span className="muted">Built into Soffy</span>
+      ) : (
+        sync.clientId && (
+          <span className="mono muted truncate selectable" title={sync.clientId}>
+            {sync.clientId}
+          </span>
+        )
       )}
       <button type="button" className="link" onClick={() => setEditing(true)}>
-        Change
+        {sync.client === 'builtin' ? 'Use your own' : 'Change'}
       </button>
-      <button type="button" className="link" onClick={() => void remove()}>
-        Remove
-      </button>
+      {sync.client === 'custom' && (
+        <button type="button" className="link" onClick={() => void remove()}>
+          Remove
+        </button>
+      )}
     </div>
   )
 }
@@ -348,6 +355,36 @@ export function SettingsPage(): ReactNode {
       </div>
       <div className="page-body">
         <div className="settings">
+          {/* First, where a phone shows it without scrolling: it has no sidebar to say so. */}
+          {info?.newerVersion && (
+            <div className="card">
+              <h3>
+                <CircleArrowUp size={15} style={{ verticalAlign: -2 }} /> Soffy {info.newerVersion}{' '}
+                is out
+              </h3>
+              <p className="muted">
+                You have {info.version}. Soffy downloads the new version and opens its installer;
+                nothing is installed without you.
+              </p>
+              <div className="card-actions">
+                <button
+                  className="btn primary"
+                  disabled={updateProgress !== null}
+                  onClick={() => void installUpdate()}
+                >
+                  {updateProgress
+                    ? `Downloading… ${Math.floor((updateProgress.received / updateProgress.total) * 100)}%`
+                    : 'Download & install'}
+                </button>
+                <button
+                  className="btn"
+                  onClick={() => void attempt(() => call('app:openExternal', RELEASES_PAGE))}
+                >
+                  Release notes
+                </button>
+              </div>
+            </div>
+          )}
           <SyncCard />
 
           <div className="card">
@@ -411,37 +448,6 @@ export function SettingsPage(): ReactNode {
 
           <p className="field-hint" style={{ marginTop: 16 }}>
             Soffy {info?.version}
-            {info?.newerVersion && (
-              <>
-                {/* Releases carry no installer for phones: there, only the notes. */}
-                <span className="desktop-only">
-                  {' · '}
-                  {updateProgress ? (
-                    <span>
-                      Downloading {info.newerVersion}…{' '}
-                      {Math.floor((updateProgress.received / updateProgress.total) * 100)}%
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      className="link"
-                      title="Downloads the installer and opens it. Soffy quits so you can replace it."
-                      onClick={() => void attempt(() => call('app:downloadUpdate'))}
-                    >
-                      Download &amp; install {info.newerVersion}
-                    </button>
-                  )}
-                </span>
-                {' · '}
-                <button
-                  type="button"
-                  className="link"
-                  onClick={() => void attempt(() => call('app:openExternal', RELEASES_PAGE))}
-                >
-                  Release notes
-                </button>
-              </>
-            )}
           </p>
         </div>
       </div>

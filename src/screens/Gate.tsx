@@ -2,6 +2,7 @@ import { CloudDownload, Plus, TriangleAlert } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { ApiError, call, errorText, isCancelled } from '../api'
 import { GoogleClientForm } from '../components/GoogleClient'
+import { WindowControls } from '../components/WindowControls'
 import { useApp } from '../store'
 import { Field, SecretInput } from '../ui'
 
@@ -138,6 +139,8 @@ function Restore(props: { onBack(): void }): ReactNode {
   const [remember, setRemember] = useState(false)
   const [busy, setBusy] = useState<'signin' | 'restore' | null>(null)
   const [error, setError] = useState('')
+  // The other device may use a client of the person's own, not the build's.
+  const [ownClient, setOwnClient] = useState(false)
 
   const signIn = async (): Promise<void> => {
     setBusy('signin')
@@ -186,6 +189,17 @@ function Restore(props: { onBack(): void }): ReactNode {
             </p>
           }
         />
+      ) : ownClient ? (
+        <GoogleClientForm
+          saveLabel="Continue"
+          intro={
+            <p className="muted">
+              Enter the Google client ID and secret you use on your other device.
+            </p>
+          }
+          onSaved={() => setOwnClient(false)}
+          onCancel={() => setOwnClient(false)}
+        />
       ) : !sync.signedIn ? (
         <>
           <p className="muted">
@@ -213,6 +227,11 @@ function Restore(props: { onBack(): void }): ReactNode {
           {busy === null && sync.client === 'custom' && (
             <button type="button" className="link" onClick={() => void call('sync:clearClient')}>
               Use a different Google client
+            </button>
+          )}
+          {busy === null && sync.client === 'builtin' && (
+            <button type="button" className="link" onClick={() => setOwnClient(true)}>
+              Use your own Google client
             </button>
           )}
         </>
@@ -348,7 +367,9 @@ export function Gate(): ReactNode {
   const phase = useApp((s) => s.phase)
   return (
     <div className="gate">
-      <div className="gate-drag" data-tauri-drag-region />
+      <div className="gate-drag" data-tauri-drag-region>
+        <WindowControls />
+      </div>
       {phase === 'locked' ? <Unlock /> : <Welcome />}
     </div>
   )

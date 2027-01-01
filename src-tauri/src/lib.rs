@@ -3,12 +3,14 @@
 
 #[cfg(target_os = "android")]
 mod google;
+#[cfg(target_os = "android")]
+mod installer;
 pub mod ipc;
 #[cfg(desktop)]
 mod keychain;
 #[cfg(target_os = "android")]
 mod keystore;
-#[cfg(desktop)]
+#[cfg(target_os = "macos")]
 mod menu;
 pub mod platform;
 pub mod prompts;
@@ -31,6 +33,18 @@ use crate::ipc::{GoogleSignIn, Services, Setup};
 use crate::keychain::Keychain;
 use crate::platform::Platform;
 use crate::shell::{Shell, WINDOW};
+
+/// The Google client this build was given when it was made (`build.rs` says
+/// where from), so that nobody using it has to set up a Google project
+/// first. A build made without one has none: each person enters their own.
+#[cfg(desktop)]
+fn built_in_client() -> Option<soffy_net::sync::GoogleClient> {
+    soffy_net::sync::check_client(
+        option_env!("SOFFY_GOOGLE_CLIENT_ID")?,
+        option_env!("SOFFY_GOOGLE_CLIENT_SECRET")?,
+    )
+    .ok()
+}
 
 /// The app behind the window, once it has started. Starting reads the
 /// keychain, and the system may stop there to ask the person: the window
@@ -112,7 +126,7 @@ fn open_window(app: &AppHandle) -> Result<(), Box<dyn Error>> {
         .ok_or("tauri.conf.json describes no main window")?;
     let guard = app.clone();
     let links = app.clone();
-    WebviewWindowBuilder::from_config(app, config)?
+    let window = WebviewWindowBuilder::from_config(app, config)?
         .on_navigation(move |url| is_app_page(&guard, url))
         // Links open in the browser, never in a second window.
         .on_new_window(move |url, _features| {
@@ -120,8 +134,12 @@ fn open_window(app: &AppHandle) -> Result<(), Box<dyn Error>> {
                 let _ = links.state::<Arc<Shell>>().open_url(url.as_str());
             }
             NewWindowResponse::Deny
-        })
-        .build()?;
+        });
+    // Windows would put a title bar of its own above the tab bar. There the
+    // tab bar is the title bar, and the page draws the window's buttons.
+    #[cfg(windows)]
+    let window = window.decorations(false);
+    window.build()?;
     Ok(())
 }
 
@@ -147,7 +165,10 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn Error>> {
     #[cfg(desktop)]
     let (key_cache, google) = (
         Arc::new(entry("vault-key")),
-        GoogleSignIn::Browser(Arc::new(entry("google-sign-in"))),
+        GoogleSignIn::Browser {
+            tokens: Arc::new(entry("google-sign-in")),
+            built_in: built_in_client(),
+        },
     );
     #[cfg(target_os = "android")]
     let (key_cache, google) = (
@@ -171,7 +192,9 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn Error>> {
         let _ = started.send(Some(services));
     });
 
-    #[cfg(desktop)]
+    // Only macOS has a menu bar to fill. In a window it would be a second
+    // bar above the tabs, so Windows and Linux have none.
+    #[cfg(target_os = "macos")]
     {
         let handle = app.clone();
         menu::install(app, move || {
@@ -191,8 +214,12 @@ fn window_event(window: &tauri::Window, event: &WindowEvent) {
         // Sync the moment the window comes back; pause the periodic poll while
         // it is minimized, but not when it is merely covered by another window.
         WindowEvent::Focused(true) => services.window_focused(),
-        WindowEvent::Focused(false) | WindowEvent::Resized(_) => {
+        WindowEvent::Focused(false) => {
             services.window_minimized(window.is_minimized().unwrap_or(false))
+        }
+        WindowEvent::Resized(_) => {
+            services.window_minimized(window.is_minimized().unwrap_or(false));
+            services.window_maximized(window.is_maximized().unwrap_or(false));
         }
         WindowEvent::DragDrop(DragDropEvent::Enter { .. }) => services.files_dragged(true),
         WindowEvent::DragDrop(DragDropEvent::Leave) => services.files_dragged(false),
@@ -214,7 +241,10 @@ pub fn run() {
     }));
     // Google's account sheet and the Keystore, which only Android has.
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(google::plugin()).plugin(keystore::plugin());
+    let builder = builder
+        .plugin(google::plugin())
+        .plugin(keystore::plugin())
+        .plugin(installer::plugin());
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())

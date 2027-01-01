@@ -26,6 +26,14 @@ fn other() -> GoogleClient {
     }
 }
 
+// What a build would carry.
+fn shipped() -> GoogleClient {
+    GoogleClient {
+        client_id: "444444444444-shipped0shipped.apps.googleusercontent.com".into(),
+        client_secret: "GOCSPX-shipped".into(),
+    }
+}
+
 async fn unlocked_store(dir: &std::path::Path) -> Arc<VaultStore> {
     let store = VaultStore::new(dir);
     store
@@ -131,6 +139,26 @@ async fn remembers_an_entered_client_after_a_restart() {
     second.load().await;
     assert_eq!(second.source(), GoogleClientSource::Custom);
     assert_eq!(second.current(), Some(own()));
+}
+
+#[tokio::test]
+async fn uses_the_client_of_the_build_until_the_person_enters_their_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("google-client.json");
+    let settings = ClientSettings::new(&file).with_built_in(Some(shipped()));
+    settings.load().await;
+    assert_eq!(settings.source(), GoogleClientSource::Builtin);
+    assert_eq!(settings.current(), Some(shipped()));
+    assert!(!file.exists()); // what the build carries is never written down
+
+    settings.set(own()).await.unwrap();
+    assert_eq!(settings.source(), GoogleClientSource::Custom);
+    assert_eq!(settings.current(), Some(own()));
+
+    settings.clear().await.unwrap();
+    assert_eq!(settings.source(), GoogleClientSource::Builtin);
+    assert_eq!(settings.current(), Some(shipped()));
+    assert!(!file.exists());
 }
 
 #[cfg(unix)]
@@ -268,6 +296,60 @@ async fn saving_the_same_client_again_signs_nobody_out() {
     let cleared = clear_client(&service, &settings).await.unwrap();
     assert!(!cleared.configured);
     assert_eq!(settings.current(), None);
+
+    service.dispose();
+}
+
+#[tokio::test]
+async fn going_back_to_the_client_of_the_build_signs_out_and_keeping_it_does_not() {
+    let dirs = [
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    ];
+    let store = unlocked_store(dirs[0].path()).await;
+    let settings = Arc::new(
+        ClientSettings::new(dirs[1].path().join("google-client.json"))
+            .with_built_in(Some(shipped())),
+    );
+    settings.load().await;
+    let account = account_using(&settings);
+    let service = SyncService::new(
+        store,
+        Arc::new(FolderBackend::new(dirs[2].path())),
+        account.clone(),
+        dirs[1].path().join("sync.json"),
+    );
+    service.init().await;
+
+    // Nothing to enter first: the build's client is there.
+    let before = service.sign_in().await.unwrap();
+    assert!(before.configured && before.signed_in);
+    assert_eq!(before.client, GoogleClientSource::Builtin);
+    assert_eq!(before.client_id, Some(shipped().client_id));
+    let sign_outs = account.sign_outs.load(Ordering::SeqCst);
+
+    // Nothing of the person's to forget, and the build's client typed in is
+    // the one already in use.
+    assert!(clear_client(&service, &settings).await.unwrap().signed_in);
+    let (id, secret) = (shipped().client_id, shipped().client_secret);
+    let same = set_client(&service, &settings, &id, &secret).await.unwrap();
+    assert!(same.signed_in);
+    assert_eq!(same.client, GoogleClientSource::Builtin);
+    assert_eq!(account.sign_outs.load(Ordering::SeqCst), sign_outs);
+
+    let (id, secret) = (own().client_id, own().client_secret);
+    let own_client = set_client(&service, &settings, &id, &secret).await.unwrap();
+    assert!(!own_client.signed_in);
+    assert_eq!(own_client.client, GoogleClientSource::Custom);
+    assert!(service.sign_in().await.unwrap().signed_in);
+
+    // A sign-in made with their client is of no use to the build's.
+    let back = clear_client(&service, &settings).await.unwrap();
+    assert!(back.configured);
+    assert!(!back.signed_in);
+    assert_eq!(back.client, GoogleClientSource::Builtin);
+    assert_eq!(back.client_id, Some(shipped().client_id));
 
     service.dispose();
 }

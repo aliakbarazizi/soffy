@@ -8,11 +8,13 @@ use soffy_core::{AppError, Result};
 
 /// The Google OAuth client ("Desktop app" type) that sign-in goes through.
 ///
-/// Each person enters their own, in Settings or on the first screen; nothing
-/// is built into the app, so the installers we ship carry no secret of ours.
+/// A build may carry one, so that nobody using it has to set up a Google
+/// project first; a person can still enter their own, in Settings or on the
+/// first screen, and that one is then used instead.
 ///
-/// It is kept in a plain file. Google does not treat the secret of a desktop
-/// client as confidential, and sign-in is protected by PKCE instead.
+/// The entered one is kept in a plain file. Google does not treat the secret
+/// of a desktop client as confidential, and sign-in is protected by PKCE
+/// instead.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GoogleClient {
@@ -29,13 +31,14 @@ impl std::fmt::Debug for GoogleClient {
     }
 }
 
-/// Where the Google client ID comes from: the person using it, the system
-/// (a phone names the app to Google itself, so there is none to enter), or
-/// nowhere yet.
+/// Where the Google client ID comes from: the build, the person using it,
+/// the system (a phone names the app to Google itself, so there is none to
+/// enter), or nowhere yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum GoogleClientSource {
     None,
+    Builtin,
     Custom,
     System,
 }
@@ -74,6 +77,7 @@ fn io(err: std::io::Error) -> AppError {
 
 pub struct ClientSettings {
     file: PathBuf,
+    built_in: Option<GoogleClient>,
     custom: Mutex<Option<GoogleClient>>,
 }
 
@@ -81,8 +85,16 @@ impl ClientSettings {
     pub fn new(file: impl Into<PathBuf>) -> Self {
         Self {
             file: file.into(),
+            built_in: None,
             custom: Mutex::new(None),
         }
+    }
+
+    /// The client this build carries. It is used until the person enters
+    /// their own, and again once they remove theirs.
+    pub fn with_built_in(mut self, client: Option<GoogleClient>) -> Self {
+        self.built_in = client;
+        self
     }
 
     fn custom(&self) -> MutexGuard<'_, Option<GoogleClient>> {
@@ -92,7 +104,7 @@ impl ClientSettings {
     }
 
     pub async fn load(&self) {
-        // Nothing saved, or the file is damaged: no client.
+        // Nothing saved, or the file is damaged: no client of the person's.
         let saved = tokio::fs::read_to_string(&self.file)
             .await
             .ok()
@@ -102,19 +114,21 @@ impl ClientSettings {
     }
 
     pub fn current(&self) -> Option<GoogleClient> {
-        self.custom().clone()
+        self.custom().clone().or_else(|| self.built_in.clone())
     }
 
     pub fn source(&self) -> GoogleClientSource {
         if self.custom().is_some() {
             GoogleClientSource::Custom
+        } else if self.built_in.is_some() {
+            GoogleClientSource::Builtin
         } else {
             GoogleClientSource::None
         }
     }
 
     pub fn is_current(&self, client: &GoogleClient) -> bool {
-        self.custom().as_ref() == Some(client)
+        self.current().as_ref() == Some(client)
     }
 
     pub async fn set(&self, client: GoogleClient) -> Result<()> {
@@ -124,7 +138,8 @@ impl ClientSettings {
         Ok(())
     }
 
-    /// Forget the client: sync is off until a new one is entered.
+    /// Forget the entered client. What the build carries is used again; with
+    /// none, sync is off until a new one is entered.
     pub async fn clear(&self) -> Result<()> {
         match tokio::fs::remove_file(&self.file).await {
             Err(err) if err.kind() != std::io::ErrorKind::NotFound => return Err(io(err)),

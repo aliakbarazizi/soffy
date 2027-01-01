@@ -135,6 +135,16 @@ impl Platform for Shell {
             .map_err(|err| err.to_string())
     }
 
+    // On a phone the one file Soffy opens is a newer release of itself, and
+    // that goes to Android's installer.
+    #[cfg(target_os = "android")]
+    fn open_path(&self, path: &Path) -> Result<(), String> {
+        self.app
+            .state::<std::sync::Arc<crate::installer::Installer>>()
+            .open(path)
+    }
+
+    #[cfg(not(target_os = "android"))]
     fn open_path(&self, path: &Path) -> Result<(), String> {
         self.app
             .opener()
@@ -158,6 +168,15 @@ impl Platform for Shell {
         self.app.path().home_dir().ok()
     }
 
+    // A phone's Downloads folder is not the app's to write in. What Soffy
+    // downloads there is its own installer, which Android's installer reads
+    // from the app's cache: the file provider shares that folder.
+    #[cfg(target_os = "android")]
+    fn download_dir(&self) -> Option<PathBuf> {
+        self.app.path().app_cache_dir().ok()
+    }
+
+    #[cfg(not(target_os = "android"))]
     fn download_dir(&self) -> Option<PathBuf> {
         self.app.path().download_dir().ok()
     }
@@ -168,5 +187,29 @@ impl Platform for Shell {
             tokio::time::sleep(Duration::from_millis(1200)).await;
             app.exit(0);
         });
+    }
+
+    fn window_minimize(&self) {
+        #[cfg(desktop)]
+        if let Some(window) = self.window() {
+            let _ = window.minimize();
+        }
+    }
+
+    fn window_toggle_maximize(&self) {
+        #[cfg(desktop)]
+        if let Some(window) = self.window() {
+            let _ = if window.is_maximized().unwrap_or(false) {
+                window.unmaximize()
+            } else {
+                window.maximize()
+            };
+        }
+    }
+
+    fn window_close(&self) {
+        if let Some(window) = self.window() {
+            let _ = window.close();
+        }
     }
 }

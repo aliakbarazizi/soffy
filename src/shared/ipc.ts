@@ -92,15 +92,28 @@ export interface InvokeMap {
    * Refused where the system signs in (`client: 'system'`): there is none to enter.
    */
   'sync:setClient': (clientId: string, clientSecret: string) => SyncStatus
-  /** Forget the entered client: sync is off until a new one is entered. */
+  /**
+   * Forget the entered client and sign this device out of Google. The client of
+   * the build is used again; without one, sync is off until a new one is entered.
+   */
   'sync:clearClient': () => SyncStatus
 
   'app:info': () => AppInfo
   'app:openExternal': (url: string) => void
-  /** Download the newer release's installer, open it, then quit to let it replace this copy. */
+  /**
+   * Download the newer release's installer and open it. A computer then quits,
+   * to let it replace this copy; a phone's installer does the replacing itself.
+   */
   'app:downloadUpdate': () => void
   'app:clipboardRead': () => string
   'app:clipboardWrite': (text: string) => void
+
+  // The page's own window buttons, where it draws the title bar (Windows).
+  'window:minimize': () => void
+  /** Fill the screen, or go back to the size before. */
+  'window:toggleMaximize': () => void
+  /** As the system's close button: ends the app. */
+  'window:close': () => void
 }
 
 /** What the core announces to the page. */
@@ -127,6 +140,8 @@ export interface EventMap {
   'app:newerVersion': string
   /** Bytes fetched while downloading an update's installer. */
   'app:updateProgress': { received: number; total: number }
+  /** The window fills the screen, or no longer does. */
+  'window:maximized': boolean
 }
 
 export type InvokeChannel = keyof InvokeMap

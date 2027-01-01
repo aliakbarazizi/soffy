@@ -26,9 +26,13 @@
   @android.webkit.JavascriptInterface public <methods>;
 }
 
-# Rust names this class (src-tauri/src/keystore.rs), and Tauri finds its
-# commands by their annotation and calls them by name.
+# Rust names these classes (src-tauri/src/keystore.rs, installer.rs), and
+# Tauri finds their commands by their annotation and calls them by name.
 -keep class app.soffy.KeystorePlugin {
+  public <init>(android.app.Activity);
+  @app.tauri.annotation.Command public <methods>;
+}
+-keep class app.soffy.InstallerPlugin {
   public <init>(android.app.Activity);
   @app.tauri.annotation.Command public <methods>;
 }

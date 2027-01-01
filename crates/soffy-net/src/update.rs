@@ -75,6 +75,8 @@ pub fn asset_name(os: &str, arch: &str) -> Option<String> {
             "Soffy-linux-{}.AppImage",
             if arm { "arm64" } else { "x86_64" }
         )),
+        // One APK holds the code for every processor a phone may have.
+        "android" => Some("Soffy-android.apk".to_owned()),
         _ => None,
     }
 }

@@ -6,9 +6,10 @@ import { Field, SecretInput } from '../ui'
 const GUIDE = 'https://github.com/aliakbarazizi/soffy#turning-on-google-drive-sync'
 
 /**
- * Lets the person using Soffy enter their own Google client ID and secret.
- * Nothing is built into the app, so this is how a computer gets its client.
- * A phone never shows it: there the system signs in, and there is none to enter.
+ * Lets the person using Soffy enter their own Google client ID and secret:
+ * the only way to sign in on a computer whose build carries none, and a choice
+ * where it carries one. A phone never shows it: there the system signs in, and
+ * there is none to enter.
  *
  * Not a <form>: it is also shown inside the first-launch form.
  */

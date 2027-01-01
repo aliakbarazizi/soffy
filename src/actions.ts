@@ -43,3 +43,38 @@ export async function lockVault(): Promise<void> {
   }
   await attempt(() => call('vault:lock'))
 }
+
+/**
+ * What installing a newer version takes on each system. Soffy downloads the
+ * installer and opens it; the rest is the person's, so it is said first.
+ */
+const UPDATE_STEPS: Record<string, string> = {
+  darwin:
+    'Soffy downloads it, opens the disk image and quits.\n' +
+    'In the window that opens, drag Soffy onto Applications and choose Replace. Then open Soffy again.',
+  win32:
+    'Soffy downloads the installer, starts it and quits.\n' +
+    'The installer puts the new version in place of this one.',
+  linux:
+    'Soffy downloads the new AppImage to your Downloads folder and quits.\n' +
+    'Put it in place of the one you start Soffy from, or run the one-line install again.',
+  android:
+    'Soffy downloads it and hands it to Android, which asks before it installs.\n' +
+    'The first time, Android also asks whether Soffy may install apps: allow it, then go back.'
+}
+
+/** Says what is about to happen, then downloads the newer release and opens its installer. */
+export async function installUpdate(): Promise<void> {
+  const { info, tabs, ask } = useApp.getState()
+  if (!info?.newerVersion) return
+  const steps = UPDATE_STEPS[info.platform] ?? 'Soffy downloads the installer and opens it.'
+  const ok = await ask({
+    title: `Install Soffy ${info.newerVersion}?`,
+    message: `${steps}\nThe vault is not touched.${tabs.length > 0 ? ' Open sessions are closed.' : ''}`,
+    confirmLabel: 'Download & install'
+  })
+  if (!ok) return
+  await attempt(() => call('app:downloadUpdate'))
+  // Failed, or handed over on a phone, where Soffy stays open: it can be asked again.
+  useApp.setState({ updateProgress: null })
+}

@@ -114,6 +114,11 @@ impl Platform for Standin {
     }
 
     fn quit_soon(&self) {}
+
+    // There is no window here: the browser of the test has its own.
+    fn window_minimize(&self) {}
+    fn window_toggle_maximize(&self) {}
+    fn window_close(&self) {}
 }
 
 /// A keychain that forgets everything when the test ends.
@@ -402,7 +407,10 @@ async fn main() -> std::io::Result<()> {
         data_dir: root.join("data"),
         version: env!("CARGO_PKG_VERSION").to_owned(),
         key_cache: Arc::new(Memory::default()),
-        google: GoogleSignIn::Browser(Arc::new(Memory::default())),
+        google: GoogleSignIn::Browser {
+            tokens: Arc::new(Memory::default()),
+            built_in: None,
+        },
         // Nothing listens there: the release check finds nothing, quietly.
         releases_api: Some("http://127.0.0.1:9/latest".to_owned()),
     })

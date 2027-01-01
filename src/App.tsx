@@ -13,11 +13,12 @@ import {
   X
 } from 'lucide-react'
 import { useEffect, type ReactNode } from 'react'
-import { lockVault } from './actions'
-import { call, errorText, on } from './api'
+import { installUpdate, lockVault } from './actions'
+import { on } from './api'
 import { ContextMenu, showMenu, type MenuItems } from './components/ContextMenu'
 import { OsIcon } from './components/OsIcon'
 import { Prompts } from './components/Prompts'
+import { WindowControls } from './components/WindowControls'
 import { ForwardsPage } from './pages/Forwards'
 import { HostsPage } from './pages/Hosts'
 import { KeysPage } from './pages/Keys'
@@ -71,11 +72,7 @@ function UpdateLine(): ReactNode {
       className="nav-item update"
       title={`You have ${info.version}. Downloads ${info.newerVersion} and opens the installer.`}
       disabled={progress !== null}
-      onClick={() =>
-        void call('app:downloadUpdate').catch((e) =>
-          useApp.getState().toast('error', errorText(e))
-        )
-      }
+      onClick={() => void installUpdate()}
     >
       <CircleArrowUp size={16} />
       {percent === null ? `Version ${info.newerVersion} is out` : `Downloading… ${percent}%`}
@@ -134,6 +131,8 @@ function Dock(): ReactNode {
   const running = useApp(
     (s) => Object.values(s.forwards).filter((f) => f.state === 'running').length
   )
+  // A phone has no sidebar to say that a newer version is out: Settings does.
+  const newer = useApp((s) => s.info?.newerVersion)
   // Back on another page leads to the first one before it leaves the app.
   useBack(() => setPage('hosts'), page !== 'hosts')
   const item = (id: Page, icon: ReactNode, label: string, badge?: number): ReactNode => (
@@ -167,7 +166,7 @@ function Dock(): ReactNode {
         {item('forwards', <ArrowLeftRight size={22} />, 'Tunnels', running)}
         {item('keys', <KeyRound size={22} />, 'Keys')}
         {item('snippets', <ScrollText size={22} />, 'Snippets')}
-        {item('settings', <Settings size={22} />, 'Settings')}
+        {item('settings', <Settings size={22} />, 'Settings', newer ? 1 : 0)}
       </nav>
     </div>
   )
@@ -450,20 +449,34 @@ function SessionBar(): ReactNode {
   )
 }
 
+/** "Close Tab": the session in front. The vault is not one, and stays. */
+function closeActiveTab(): void {
+  const { activeTab, closeTab } = useApp.getState()
+  if (activeTab !== 'vault') closeTab(activeTab)
+}
+
 function Shell(): ReactNode {
   const tabs = useApp((s) => s.tabs)
   const activeTab = useApp((s) => s.activeTab)
   const activate = useApp((s) => s.activate)
+  const platform = useApp((s) => s.info?.platform)
   const phone = usePhone()
 
-  useEffect(
-    () =>
-      on('menu:closeTab', () => {
-        const { activeTab: current, closeTab: close } = useApp.getState()
-        if (current !== 'vault') close(current)
-      }),
-    []
-  )
+  useEffect(() => on('menu:closeTab', closeActiveTab), [])
+  // Windows and Linux have no menu to carry the shortcut: Ctrl+Shift+W, as
+  // Ctrl+W belongs to the shell in the terminal. It is taken before the
+  // terminal sees it, which would send it on to the server.
+  useEffect(() => {
+    if (platform !== 'win32' && platform !== 'linux') return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.code !== 'KeyW' || !e.ctrlKey || !e.shiftKey || e.altKey || e.metaKey) return
+      e.preventDefault()
+      e.stopPropagation()
+      closeActiveTab()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [platform])
 
   return (
     <div className="app">
@@ -486,6 +499,7 @@ function Shell(): ReactNode {
             ))}
           </div>
           <SessionTools />
+          <WindowControls />
         </div>
       )}
 
@@ -530,7 +544,9 @@ export function App(): ReactNode {
     <>
       {phase === 'loading' ? (
         <div className="gate">
-          <div className="gate-drag" data-tauri-drag-region />
+          <div className="gate-drag" data-tauri-drag-region>
+            <WindowControls />
+          </div>
           <div className="spinner" />
         </div>
       ) : phase === 'ready' ? (

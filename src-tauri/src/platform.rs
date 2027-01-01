@@ -47,16 +47,25 @@ pub trait Platform: Send + Sync {
     fn pick(&self, what: Pick) -> BoxFuture<'_, Vec<PathBuf>>;
 
     fn open_url(&self, url: &str) -> Result<(), String>;
+    /// Opens a downloaded installer with whatever the system installs it with.
     fn open_path(&self, path: &Path) -> Result<(), String>;
 
     fn clipboard_read(&self) -> Result<String, String>;
     fn clipboard_write(&self, text: &str) -> Result<(), String>;
 
     fn home_dir(&self) -> Option<PathBuf>;
+    /// Where a download of the app's own is saved.
     fn download_dir(&self) -> Option<PathBuf>;
 
     /// Ends the app shortly, once the reply to the page is out.
     fn quit_soon(&self);
+
+    // What Soffy's own window buttons do, where the page draws the title bar.
+    fn window_minimize(&self);
+    /// Fills the screen, or goes back to the size it had before.
+    fn window_toggle_maximize(&self);
+    /// As the system's close button: the app ends with its one window.
+    fn window_close(&self);
 }
 
 /// `process.platform` as the page knows it.

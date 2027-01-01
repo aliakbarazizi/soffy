@@ -99,9 +99,16 @@ If it does not start: AppImages need FUSE 2. On Debian and Ubuntu that is the pa
 
 ### New versions
 
-Soffy looks for a newer release when it starts and about twice a day, and shows "Version … is out" in the sidebar when there is one. It does not update itself: run the one-line install again, or install the new download over the old one. The vault is not touched.
+Soffy looks for a newer release when it starts and about twice a day, and shows "Version … is out" in the sidebar when there is one (on a phone: in Settings). Choose it, and Soffy says what will happen, downloads the installer for this device and opens it:
 
-Google Drive sync needs a Google Cloud project of your own, set up once. See [Turning on Google Drive sync](#turning-on-google-drive-sync).
+- **macOS**: the disk image opens and Soffy quits. Drag Soffy onto Applications and choose Replace.
+- **Windows**: the installer starts and Soffy quits. It puts the new version in place of the old one.
+- **Android**: Android asks before it installs. The first time it also asks whether Soffy may install apps.
+- **Linux**: the new AppImage lands in your Downloads folder. Put it in place of the old one, or run the one-line install again.
+
+Nothing is installed behind your back, and the vault is not touched.
+
+Google Drive sync works in a released installer as it comes: sign in with Google in Settings. What that sign-in goes through, and how to use a Google Cloud project of your own instead, is under [Turning on Google Drive sync](#turning-on-google-drive-sync).
 
 ## Build from source
 
@@ -123,7 +130,7 @@ pnpm dev
 | `pnpm test:core` | Runs the tests of the core (`cargo test --workspace`). |
 | `pnpm test:app` | Runs the interface against the core, end to end. |
 
-Without further setup the app works as a local SSH client with an encrypted vault, and sync is off until it is [set up](#turning-on-google-drive-sync). To try a build without touching your real vault, start it with `SOFFY_DATA_DIR` set to an empty folder; what such a run keeps in the system keychain goes under a name of its own ("Soffy trial run").
+Without further setup the app works as a local SSH client with an encrypted vault. A build of your own carries no Google client, so sync is off until you enter one in Settings or build one in: set `SOFFY_GOOGLE_CLIENT_ID` and `SOFFY_GOOGLE_CLIENT_SECRET` in the environment of the build, or in a `.env` file in the repository's root, which git ignores ([.env.example](.env.example) is the template; the environment wins). Where the two values come from is under [Turning on Google Drive sync](#turning-on-google-drive-sync). To try a build without touching your real vault, start it with `SOFFY_DATA_DIR` set to an empty folder; what such a run keeps in the system keychain goes under a name of its own ("Soffy trial run").
 
 ### Android
 
@@ -138,11 +145,20 @@ pnpm android:dev     # on a connected phone or an emulator, with live reload
 pnpm android:build   # an APK, under src-tauri/gen/android/app/build/outputs/apk/
 ```
 
-On a phone Soffy manages hosts, keys, snippets and tunnels, opens terminals with a row of extra keys above the keyboard (Esc, Tab, Ctrl, Alt, arrows), and browses a server's files. Not there yet: uploads and downloads, and importing a key file or `~/.ssh/config`. Android cuts the network of an app that is not in front, so while a session or a tunnel is open Soffy runs a foreground service that keeps it connected, with a notification that says so; Android asks once for permission to show it. Sync signs in on Google's own account sheet, through Google Play services, and needs an OAuth client for the build you install: see [Android](#3-android) under sync. Soffy keeps no Google token on a phone, and the app opts out of Android's backups. Android 17 asks once for permission to reach devices on the local network. There is no published APK yet: a release one needs a signing key.
+On a phone Soffy manages hosts, keys, snippets and tunnels, opens terminals with a row of extra keys above the keyboard (Esc, Tab, Ctrl, Alt, arrows), and browses a server's files. Not there yet: uploads and downloads, and importing a key file or `~/.ssh/config`. Android cuts the network of an app that is not in front, so while a session or a tunnel is open Soffy runs a foreground service that keeps it connected, with a notification that says so; Android asks once for permission to show it. Sync signs in on Google's own account sheet, through Google Play services, and needs an OAuth client for the build you install: see [Android](#3-android) under sync. Soffy keeps no Google token on a phone, and the app opts out of Android's backups. Android 17 asks once for permission to reach devices on the local network. A release carries `Soffy-android.apk` when it was built with a signing key (see [Making a release](#making-a-release)).
 
 ## Turning on Google Drive sync
 
-Soffy signs in to Google as an app of your own. Nothing is built into it: you set up a Google Cloud project once, for free, and all your devices sign in through it. Computers share one OAuth client of type **Desktop app**, whose ID and secret you paste into Soffy. An Android build gets a client of type **Android**, and there nothing is typed: Google recognises the app by its package name and the certificate that signed it.
+A released installer needs no setup: open **Settings** and choose **Sign in with Google** under **Sync between devices**. It was built with a Google OAuth client of its maintainer's Google Cloud project, and the APK of the same release is signed with a key that project knows. What that means:
+
+- You sign in through that project. The vault still goes to your own Google Drive, encrypted. The project's owner sees usage figures from Google, such as the number of requests, and nothing of your vault.
+- The client's secret can be read out of an installer. Google does not treat the secret of a desktop client as confidential: sign-in is protected with PKCE, and nobody reaches an account whose owner did not sign in and agree.
+- Computers and phones sync only within one Cloud project, because the hidden Drive folder belongs to the project. The installers and the APK of a release share one.
+- You can use a project of your own instead. On a computer, enter its client in Settings, where it takes the place of the built-in one. On Android that takes an APK signed with your own key (see [Android](#3-android)).
+
+### A Google Cloud project of your own
+
+The rest of this section sets one up, for free. It is for people who want their devices to sign in through their own project, for a build from source (which carries no client unless it is [given one](#build-from-source)), and for a maintainer preparing the project that releases are built with. Computers share one OAuth client of type **Desktop app**, whose ID and secret you paste into Soffy or build into it. An Android build gets a client of type **Android**, and there nothing is typed: Google recognises the app by its package name and the certificate that signed it.
 
 ### 1. A Google Cloud project, once
 
@@ -150,13 +166,15 @@ Soffy signs in to Google as an app of your own. Nothing is built into it: you se
 2. Enable the **Google Drive API** for that project (**APIs & Services > Library**).
 3. Set up the OAuth consent screen (**Google Auth Platform**) with user type **External**. On its **Branding** page fill in the app name, your e-mail address, and links to a home page and a privacy policy; this repository and its [PRIVACY.md](PRIVACY.md) will do. Do not upload a logo: that starts Google's verification, which Soffy does not need.
 4. On the **Data access** page add the scope `https://www.googleapis.com/auth/drive.appdata`. It is the only one Soffy asks for, and Google classes it as non-sensitive.
-5. On the **Audience** page, choose **Publish app** (status **In production**). You can also leave the status at **Testing** and add your own Google account under **Test users**, but then only listed test users can sign in, Google shows a warning first, and every device is signed out 7 days after it signed in.
+5. On the **Audience** page, choose **Publish app** (status **In production**). You can also leave the status at **Testing** and add your own Google account under **Test users**, but then only listed test users can sign in, Google shows a warning first, and every device is signed out 7 days after it signed in. A project that releases are built with has to be published: the people who install them are not its test users.
 
 ### 2. Computers (macOS, Windows, Linux)
 
 1. In the project, open **Clients**, choose **Create client** and the type **Desktop app**. Copy its client ID and client secret.
-2. In Soffy, open **Settings**, paste both values under **Sync between devices** and save. A second computer asks for the same two on its first screen, under **I already use Soffy on another device**.
+2. In Soffy, open **Settings**, enter both values under **Sync between devices** and save. A client you enter takes the place of a built-in one, and removing it brings the built-in one back. A second computer takes the same two on its first screen, under **I already use Soffy on another device**.
 3. Choose **Sign in with Google**. Your browser opens for the sign-in and hands control back to the app.
+
+To build the two values into the app instead, so that nobody using that build has to enter them, see [Build from source](#build-from-source).
 
 ### 3. Android
 
@@ -191,7 +209,7 @@ Each signing certificate needs a client of its own. A debug build from another c
 ### When it does not work
 
 - **"Google does not know this build of Soffy" (Android).** No Android client matches the installed APK: the fingerprint is another certificate's (debug instead of release, a build from another computer), it was mistyped, or the package name is not `app.soffy`. The message shows the exact two values to register. Google says a new client can take from five minutes to a few hours to start working.
-- **Signed in, but "There is no Soffy vault in this Google account yet".** The Android client was created in a different Cloud project than the desktop client, or you chose a different Google account. Each project has a hidden folder of its own in each account.
+- **Signed in, but "There is no Soffy vault in this Google account yet".** The devices sign in through different Cloud projects (an Android client created in another project than the desktop client, or a built-in client on one device and your own on another), or you chose a different Google account. Each project has a hidden folder of its own in each account.
 - **Google refuses the account** (in the browser: "Access blocked"). The status is **Testing** and the account is not under **Test users**. Add it, or publish the app.
 - **"Sync on Android needs Google Play services".** The device has none, as some phones and emulator images do not. Sync is not available there; the rest of Soffy is. If Soffy asks for a newer version of them instead, update Google Play services and sign in again.
 - **"Google Drive answered 403"** with a text about the Drive API. The Google Drive API is not enabled in the project.
@@ -202,7 +220,7 @@ Each signing certificate needs a client of its own. A debug build from another c
 ### Things to know
 
 - **Keep everything in one Cloud project.** The hidden Drive folder belongs to the project its client was created in. A client from a different project cannot see a vault uploaded through the first one. Every device still has its own local copy.
-- Entering a different client on a computer signs it out of Google. The vault on it is not touched.
+- Entering another client on a computer, or removing the one you entered, signs it out of Google. The vault on it is not touched.
 - For a desktop client, Google does not treat the client secret as confidential. Sign-in is protected with PKCE. A client entered in the app is kept in `google-client.json` in the app's data folder on that computer; it is not part of the vault and does not sync.
 - On Android Soffy keeps no Google token. It asks Google Play services for a short-lived one each time it syncs, and remembers only that the phone is signed in.
 - Soffy syncs when the vault is unlocked, when you return to the window, a few seconds after each change, and every five minutes while the window is open (the timer pauses while the window is minimized).
@@ -214,7 +232,7 @@ Each signing certificate needs a client of its own. A debug build from another c
 
 1. Install Soffy there.
 2. On the first screen choose **I already use Soffy on another device**.
-3. A computer asks for a Google client ID: enter the same client ID and secret as on your first one. A phone asks for neither; it needs its Android client instead (see [Android](#3-android)).
+3. With released installers on all of them there is nothing to enter. If your first device uses a client of your own, a computer needs the same client ID and secret before you sign in. A phone takes neither; it needs its Android client instead (see [Android](#3-android)).
 4. Sign in with the same Google account and enter your master passphrase.
 
 If you change the master passphrase on one device, the others ask for the new one the next time they sync.
@@ -274,6 +292,8 @@ pnpm test:app    # the interface against the core, end to end
 The version lives in the root `Cargo.toml`. Pushing a tag `vX.Y.Z` that equals it starts `.github/workflows/release.yml`: the tests run, the installers are built (`Soffy-mac-arm64.dmg`, `Soffy-mac-x64.dmg`, `Soffy-win-x64.exe`, `Soffy-linux-x86_64.AppImage`), each one is installed and started once, and all are attached to a **draft** release for a person to try and publish. Nothing is published automatically.
 
 Signing is optional and comes from repository secrets: `MAC_CERTIFICATE` and `MAC_CERTIFICATE_PASSWORD` sign the macOS builds with a Developer ID (without them they are signed ad hoc, and macOS asks before the first start); `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` notarize them as well. `ANDROID_KEYSTORE` and `ANDROID_KEYSTORE_PASSWORD` add a signed `Soffy-android.apk`. Sync in that APK signs in through the Cloud project that has an Android client for that keystore's certificate (see [Android](#3-android)).
+
+`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, also repository secrets, build a Google client of type **Desktop app** into the desktop installers, so the people who install them sign in without a project of their own. Without the two the installers carry none, and each person enters their own. The values are in no file of the repository. For a release whose devices sync with each other, the Android client for the APK's certificate belongs in the same Cloud project, and that project has to be published (**In production**): otherwise only its test users can sign in.
 
 ## License and privacy
 

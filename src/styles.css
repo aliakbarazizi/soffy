@@ -434,6 +434,40 @@ textarea {
 .platform-darwin .tabbar {
   padding-left: 84px;
 }
+/* On Windows the tab bar is the title bar: the window's buttons end it,
+   against the corner as the system's own would be. */
+.platform-win32 .tabbar {
+  padding-right: 0;
+}
+.window-controls {
+  display: flex;
+  flex: none;
+  align-self: stretch;
+  margin-left: auto;
+}
+.window-controls button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+}
+.window-controls svg {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1;
+}
+.window-controls button:hover {
+  background: var(--hover);
+}
+.window-controls button.close:hover {
+  background: #e81123;
+  color: #fff;
+}
 .tabs {
   display: flex;
   align-items: center;
@@ -1532,6 +1566,8 @@ pre.code {
 .gate-drag {
   position: fixed;
   inset: 0 0 auto 0;
+  /* A row, for the window's buttons at its end (Windows). */
+  display: flex;
   height: var(--tabbar-height);
 }
 .gate-card {

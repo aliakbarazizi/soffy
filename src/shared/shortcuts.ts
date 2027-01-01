@@ -1,7 +1,8 @@
 /**
  * Which copy or paste shortcut, if any, a key press in the terminal means.
- * Everything not claimed here is passed on untouched: to the remote shell, or
- * to the application menu (Ctrl+Shift+W closes the tab there).
+ * Everything not claimed here is passed on untouched to the remote shell.
+ * (Close Tab never gets here: the menu takes Cmd+W on macOS, and the app
+ * takes Ctrl+Shift+W before the terminal elsewhere.)
  *
  * - Shift+Insert pastes and Ctrl+Insert copies on every platform.
  * - Ctrl+Shift+C / Ctrl+Shift+V copy and paste on every platform.

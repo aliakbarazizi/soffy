@@ -53,6 +53,8 @@ interface State {
   confirm: (ConfirmOptions & { resolve: (ok: boolean) => void }) | null
   /** Set while an update's installer is downloading; the app quits once it opens. */
   updateProgress: { received: number; total: number } | null
+  /** The window fills the screen: its maximize button then puts it back. */
+  maximized: boolean
 
   boot(): Promise<void>
   setPage(page: Page): void
@@ -86,6 +88,7 @@ export const useApp = create<State>((set, get) => ({
   toasts: [],
   confirm: null,
   updateProgress: null,
+  maximized: false,
 
   async boot() {
     if (booted) return
@@ -130,6 +133,7 @@ export const useApp = create<State>((set, get) => ({
       set((s) => ({ info: s.info && { ...s.info, newerVersion } }))
     )
     on('app:updateProgress', (updateProgress) => set({ updateProgress }))
+    on('window:maximized', (maximized) => set({ maximized }))
 
     try {
       const [status, info, sync] = await Promise.all([

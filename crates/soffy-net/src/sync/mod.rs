@@ -33,7 +33,8 @@ pub async fn set_client(
     service.change_client(|| settings.set(client)).await
 }
 
-/// Settings: forget the Google client. Sync is off until a new one is entered.
+/// Settings: forget the entered Google client. The one the build carries is
+/// used again; without one, sync is off until a new one is entered.
 pub async fn clear_client(service: &SyncService, settings: &ClientSettings) -> Result<SyncStatus> {
     if settings.source() != GoogleClientSource::Custom {
         return Ok(service.status());
