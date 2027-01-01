@@ -5,7 +5,6 @@ mod common;
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use soffy_core::vault::VaultStore;
 use soffy_core::vault::records::save_host;
@@ -37,7 +36,12 @@ struct Phone {
     minted: AtomicUsize,
     asked: Mutex<Vec<bool>>,
     cleared: Mutex<Vec<String>>,
+    /// Told, on each request for a token, how many there have been: lets a
+    /// test change the world between two of them.
+    on_ask: Mutex<Option<OnAsk>>,
 }
+
+type OnAsk = Box<dyn FnMut(usize) + Send>;
 
 impl Phone {
     fn new(google: &Google) -> Arc<Self> {
@@ -50,6 +54,7 @@ impl Phone {
             minted: AtomicUsize::new(0),
             asked: Mutex::default(),
             cleared: Mutex::default(),
+            on_ask: Mutex::default(),
         })
     }
 
@@ -63,7 +68,14 @@ impl Phone {
     }
 
     fn token(&self, ask: bool) -> Result<String> {
-        self.asked.lock().unwrap().push(ask);
+        let requests = {
+            let mut asked = self.asked.lock().unwrap();
+            asked.push(ask);
+            asked.len()
+        };
+        if let Some(on_ask) = self.on_ask.lock().unwrap().as_mut() {
+            on_ask(requests);
+        }
         if let Some(trouble) = self.trouble.lock().unwrap().clone() {
             return Err(trouble);
         }
@@ -286,9 +298,23 @@ async fn sends_a_request_once_more_when_the_network_was_not_back_yet() {
     };
     let device = signed_in_device(&google, &endpoints).await;
 
+    // Drive is back when the request is sent again: it starts to listen as
+    // the token for the second try is asked for. Not after a set time, since
+    // a refused connection is told at once on one system and only after
+    // seconds on another.
+    let (back, listening) = tokio::sync::oneshot::channel();
+    let mut back = Some(back);
+    *device.phone.on_ask.lock().unwrap() = Some(Box::new(move |requests| {
+        // The sign-in, the first try, and now the second.
+        if requests == 3 {
+            let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let _ = back.take().unwrap().send(listener);
+        }
+    }));
+
     let drive = tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        let listener = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+        let listener = TcpListener::from_std(listening.await.unwrap()).unwrap();
         let (mut socket, _) = listener.accept().await.unwrap();
         let mut asked = Vec::new();
         let mut buffer = [0u8; 4096];

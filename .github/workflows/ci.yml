@@ -72,7 +72,9 @@ jobs:
             libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev openssh-server
           test -x /usr/sbin/sshd
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      # What earlier runs compiled. It is saved again at the end of this job.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        id: compiled
         with:
           path: |
             ~/.cargo/registry/index
@@ -103,6 +105,7 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: cargo test
+        id: tests
         run: cargo test --workspace
 
       # Drives the built interface in the runner's Chrome, against the real
@@ -117,3 +120,17 @@ jobs:
           name: app-test-failure-${{ matrix.name }}
           path: e2e-failure.png
           if-no-files-found: ignore
+
+      # Also when a check failed: that run compiled the same packages, and
+      # the next one should not start from nothing. Not when the job stopped
+      # before it compiled anything, which would keep an empty folder.
+      - name: Keep what was compiled for the next run
+        if: ${{ always() && steps.compiled.outputs.cache-hit != 'true' && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ steps.compiled.outputs.cache-primary-key }}

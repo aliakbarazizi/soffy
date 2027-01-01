@@ -237,6 +237,15 @@ async function main() {
 
     const focusTerminal = () =>
       page.eval(`(document.querySelector('.xterm-helper-textarea').focus(), true)`)
+    // Clicked once, as a person would. Until a page has been clicked, Chrome
+    // on Linux keeps Ctrl+C, Ctrl+V and Ctrl+X to itself and the page never
+    // sees them: focus given from a script is not enough for it.
+    const inTerminal = await page.eval(`(() => {
+      const box = document.querySelector('.xterm-screen').getBoundingClientRect()
+      return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) }
+    })()`)
+    await page.mouse('mousePressed', inTerminal.x, inTerminal.y, 'left')
+    await page.mouse('mouseReleased', inTerminal.x, inTerminal.y, 'left')
     await focusTerminal()
     await server.take()
 
