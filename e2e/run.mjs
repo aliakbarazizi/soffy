@@ -237,15 +237,6 @@ async function main() {
 
     const focusTerminal = () =>
       page.eval(`(document.querySelector('.xterm-helper-textarea').focus(), true)`)
-    // Clicked once, as a person would. Until a page has been clicked, Chrome
-    // on Linux keeps Ctrl+C, Ctrl+V and Ctrl+X to itself and the page never
-    // sees them: focus given from a script is not enough for it.
-    const inTerminal = await page.eval(`(() => {
-      const box = document.querySelector('.xterm-screen').getBoundingClientRect()
-      return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) }
-    })()`)
-    await page.mouse('mousePressed', inTerminal.x, inTerminal.y, 'left')
-    await page.mouse('mouseReleased', inTerminal.x, inTerminal.y, 'left')
     await focusTerminal()
     await server.take()
 
@@ -272,7 +263,13 @@ async function main() {
     check('typing reaches the server', await server.take(), hex('ls\r'))
 
     // ---- paste ----
-    const ctrlV = () => page.press({ key: 'v', code: 'KeyV', keyCode: 86, modifiers: CTRL })
+    // Ctrl+V and Ctrl+C are pressed as a keyboard presses them on Windows
+    // and Linux: the key together with its control character. Pressed as a
+    // bare key they never reach the page of a headless Chrome there. As far
+    // as the browser's own shortcuts go its address bar has the focus, and
+    // that takes cut, copy and paste for itself.
+    const ctrlV = () =>
+      page.press({ key: 'v', code: 'KeyV', keyCode: 86, modifiers: CTRL, text: '\x16' })
     const ctrlShiftV = () => page.press({ key: 'V', code: 'KeyV', keyCode: 86, modifiers: CTRL | SHIFT })
     const shiftInsert = () => page.press({ key: 'Insert', code: 'Insert', keyCode: 45, modifiers: SHIFT })
     // What Cmd+V does on a Mac: the key goes by, then the Paste item of the
@@ -388,7 +385,8 @@ async function main() {
       await sleep(150)
     }
     const selected = () => page.eval(`document.querySelectorAll('.xterm-selection div').length > 0`)
-    const ctrlC = () => page.press({ key: 'c', code: 'KeyC', keyCode: 67, modifiers: CTRL })
+    const ctrlC = () =>
+      page.press({ key: 'c', code: 'KeyC', keyCode: 67, modifiers: CTRL, text: '\x03' })
 
     await page.invoke('app:clipboardWrite', 'untouched')
     await selectWord()
