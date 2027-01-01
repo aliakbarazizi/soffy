@@ -1,0 +1,119 @@
+name: CI
+
+# Checks every pull request and every push to main on the three desktop
+# systems: formatting and lints, the Rust and interface tests, and the
+# end-to-end test. The release workflow runs the same checks, without the
+# lints, before it drafts a release.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+    inputs:
+      release:
+        description: Called for a release, which skips the formatting and lint checks.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# A newer push to a pull request replaces the run before it.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Nothing is rebuilt in place here, and the cached target folder stays smaller.
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  test:
+    name: Test (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The image the Linux release is built on.
+          - name: Linux
+            os: ubuntu-24.04
+          - name: macOS
+            os: macos-latest
+          - name: Windows
+            os: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy --no-self-update
+          rustup default stable
+
+      # WebKitGTK for the app crate, and sshd for the SSH tests: they start
+      # /usr/sbin/sshd as the current user and skip themselves without it.
+      - name: Install the WebKitGTK build packages and sshd (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev openssh-server
+          test -x /usr/sbin/sshd
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      - run: pnpm install --frozen-lockfile
+
+      # Formatting is the same on every system, so one of them checks it.
+      - name: cargo fmt
+        if: ${{ !inputs.release && runner.os == 'Linux' }}
+        run: cargo fmt --all --check
+
+      - run: pnpm typecheck
+
+      - run: pnpm test
+
+      # The app crate takes dist/ in at compile time, so the interface is
+      # built before anything compiles that crate.
+      - name: Build the interface
+        run: pnpm build:ui
+
+      - name: cargo clippy
+        if: ${{ !inputs.release }}
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: cargo test
+        run: cargo test --workspace
+
+      # Drives the built interface in the runner's Chrome, against the real
+      # core and a stand-in SSH server.
+      - name: Try the app end to end
+        run: pnpm test:app
+
+      - name: Keep a screenshot if that failed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: app-test-failure-${{ matrix.name }}
+          path: e2e-failure.png
+          if-no-files-found: ignore

@@ -1,0 +1,9 @@
+node_modules
+dist
+target
+src-tauri/gen/schemas
+.env
+.env.local
+*.log
+.DS_Store
+e2e-failure.png

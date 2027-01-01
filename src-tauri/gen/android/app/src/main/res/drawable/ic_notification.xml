@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app icon's cable as a notification needs it: one colour, its two
+     plugs filled, drawn in the icon's own 1024 grid. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="640"
+    android:viewportHeight="640">
+    <group
+        android:translateX="-192"
+        android:translateY="-192">
+        <path
+            android:pathData="M676,352C648,300 590,272 512,272C410,272 340,326 340,398C340,474 410,512 512,512C614,512 684,550 684,626C684,698 614,752 512,752C434,752 376,724 348,672"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="78" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M603,352a73,73 0,1 0,146 0a73,73 0,1 0,-146 0z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M275,672a73,73 0,1 0,146 0a73,73 0,1 0,-146 0z" />
+    </group>
+</vector>

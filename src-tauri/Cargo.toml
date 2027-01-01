@@ -1,0 +1,46 @@
+[package]
+name = "soffy"
+description = "SSH client with terminal, SFTP and port forwarding, backed by an encrypted vault that syncs between devices"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+name = "soffy_lib"
+# staticlib and cdylib are what the Android and iOS projects link against.
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.1", features = [] }
+
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.158"
+soffy-core = { path = "../crates/soffy-core" }
+soffy-net = { path = "../crates/soffy-net" }
+tauri = { version = "2.13.1", features = [] }
+tauri-plugin-clipboard-manager = "2.5.0"
+tauri-plugin-dialog = "2.9.0"
+tauri-plugin-opener = "2.7.3"
+tokio = { version = "1.55.1", features = ["rt-multi-thread", "sync", "time", "fs", "macros"] }
+uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-single-instance = "2.5.5"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6.3", features = ["apple-native"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3.6.3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3.6.3", features = ["async-secret-service", "tokio", "crypto-rust"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+# The app test's bridge (examples/bridge.rs) serves the page over plain sockets.
+tokio = { version = "1.55.1", features = ["net", "io-util", "io-std"] }

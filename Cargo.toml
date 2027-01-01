@@ -1,0 +1,21 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "src-tauri"]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.94"
+license = "MIT"
+repository = "https://github.com/aliakbarazizi/soffy"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+
+# Nearly all the time in a debug run goes into the cryptography of the
+# dependencies (key derivation, key exchange, RSA): optimize those, not our code.
+[profile.dev.package."*"]
+opt-level = 3

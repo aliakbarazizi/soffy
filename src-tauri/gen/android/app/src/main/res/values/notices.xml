@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The notification shown while a session or a tunnel is open: see KeepAlive. -->
+<resources>
+    <string name="connections_channel">Open connections</string>
+    <string name="connections_title">Soffy is connected</string>
+    <plurals name="connections_open">
+        <item quantity="one">%d connection stays open in the background</item>
+        <item quantity="other">%d connections stay open in the background</item>
+    </plurals>
+</resources>

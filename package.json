@@ -1,0 +1,52 @@
+{
+  "name": "soffy",
+  "productName": "Soffy",
+  "description": "SSH client with terminal, SFTP and port forwarding, backed by an encrypted vault that syncs between devices",
+  "author": "Ali Akbar",
+  "repository": "github:aliakbarazizi/soffy",
+  "homepage": "https://github.com/aliakbarazizi/soffy",
+  "license": "MIT",
+  "private": true,
+  "packageManager": "pnpm@10.24.0",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "dev:ui": "vite",
+    "build:ui": "pnpm typecheck && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:core": "cargo test --workspace",
+    "tauri": "tauri",
+    "test:app": "node e2e/run.mjs",
+    "android:dev": "tauri android dev",
+    "android:build": "tauri android build --apk --target aarch64"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "simple-icons": "^16.42.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/addon-web-links": "^0.12.0",
+    "@xterm/xterm": "^6.0.0",
+    "lucide-react": "^1.98.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "ssh2": "^1.17.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2",
+    "zustand": "^5.1.1"
+  },
+  "type": "module"
+}

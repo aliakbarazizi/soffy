@@ -1,0 +1,376 @@
+name: Release
+
+# Builds the installers for macOS, Windows and Linux.
+#
+# - Push a tag such as v0.3.0: builds them all and attaches them to a draft
+#   release. Publish the draft from the Releases page once you have tried it.
+#   The tag must equal the version in Cargo.toml ([workspace.package]).
+# - Run by hand (Actions > Release > Run workflow): builds only. The installers
+#   are in the run's Artifacts section.
+#
+# Optional repository secrets:
+#   MAC_CERTIFICATE (a Developer ID .p12, base64), MAC_CERTIFICATE_PASSWORD,
+#   APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID
+#     Sign and notarize the macOS app, which removes the first-launch warning.
+#     Needs a paid Apple Developer membership. Without the certificate the app
+#     is signed ad hoc, and macOS still shows that warning.
+#   ANDROID_KEYSTORE (a keystore, base64), ANDROID_KEYSTORE_PASSWORD
+#     Also build an Android APK and sign it. Without the keystore that job is
+#     skipped.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+# Actions are pinned to exact commits: the build jobs hold the signing secrets
+# and produce the installers, and a tag such as v7 can be moved.
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Check the version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      android: ${{ steps.android.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # The one version is in the workspace's Cargo.toml: every crate and the
+      # app bundle take theirs from it.
+      - name: Check that the tag matches Cargo.toml
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' Cargo.toml)
+          if [ -z "$version" ]; then
+            echo "::error::Could not read the version under [workspace.package] in Cargo.toml."
+            exit 1
+          fi
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the Cargo.toml version (v$version)."
+            exit 1
+          fi
+
+      # A job cannot test a secret in its own `if`, so this one looks for it.
+      - name: See whether the Android build can run
+        id: android
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE" ] && [ -d src-tauri/gen/android ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # The same checks as every push to main, without the lints: a lint that a
+  # newer Rust added must not hold back a release.
+  test:
+    name: Tests
+    needs: plan
+    uses: ./.github/workflows/ci.yml
+    with:
+      release: true
+
+  build:
+    name: Build (${{ matrix.name }})
+    needs: plan
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Both Macs are built on the Apple Silicon runner: Rust compiles the
+          # Intel one across.
+          - name: mac-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            bundle: 'dmg/*.dmg'
+            asset: Soffy-mac-arm64.dmg
+            install: sh
+          - name: mac-x64
+            os: macos-latest
+            target: x86_64-apple-darwin
+            bundle: 'dmg/*.dmg'
+            asset: Soffy-mac-x64.dmg
+          - name: win-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundle: 'nsis/*-setup.exe'
+            asset: Soffy-win-x64.exe
+            install: ps1
+          # An AppImage runs on systems at least as new as the one it was
+          # built on, so Linux names its image instead of following
+          # ubuntu-latest.
+          - name: linux-x64
+            os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            bundle: 'appimage/*.AppImage'
+            asset: Soffy-linux-x86_64.AppImage
+            install: sh
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      BUNDLE: ${{ matrix.bundle }}
+      ASSET: ${{ matrix.asset }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustup target add "$TARGET"
+
+      # xvfb gives the start of the AppImage, further down, a display.
+      - name: Install the WebKitGTK build packages (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev xvfb
+
+      - run: pnpm install --frozen-lockfile
+
+      # Tauri reads APPLE_CERTIFICATE, APPLE_ID and the like on their own, and
+      # takes an empty value for a real one: an empty certificate fails the
+      # build. So the secrets arrive under other names, and Tauri's names are
+      # set only for what is there.
+      #   With the certificate: signed with it, and notarized when the three
+      #   notary secrets are there too.
+      #   Without: signed ad hoc ("-"), which Apple Silicon needs to run the
+      #   app at all.
+      - name: Build (macOS)
+        if: runner.os == 'macOS'
+        env:
+          MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          NOTARY_ID: ${{ secrets.APPLE_ID }}
+          NOTARY_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          NOTARY_TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$MAC_CERTIFICATE" ]; then
+            export APPLE_CERTIFICATE="$MAC_CERTIFICATE"
+            export APPLE_CERTIFICATE_PASSWORD="$MAC_CERTIFICATE_PASSWORD"
+            if [ -n "$NOTARY_ID" ] && [ -n "$NOTARY_PASSWORD" ] && [ -n "$NOTARY_TEAM" ]; then
+              export APPLE_ID="$NOTARY_ID"
+              export APPLE_PASSWORD="$NOTARY_PASSWORD"
+              export APPLE_TEAM_ID="$NOTARY_TEAM"
+            else
+              echo "::warning::The macOS app is signed but not notarized: APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD or APPLE_TEAM_ID is missing."
+            fi
+          else
+            export APPLE_SIGNING_IDENTITY=-
+          fi
+          pnpm tauri build --target "$TARGET"
+
+      - name: Build (Windows, Linux)
+        if: runner.os != 'macOS'
+        run: pnpm tauri build --target "$TARGET"
+
+      # The name carries no version, so releases/latest/download/<name> is
+      # always the newest one: install.sh, install.ps1 and the update check in
+      # the app all download by that name.
+      - name: Give the installer its lasting name
+        run: |
+          set -- target/$TARGET/release/bundle/$BUNDLE
+          if [ $# -ne 1 ] || [ ! -f "$1" ]; then
+            echo "::error::Expected one installer at target/$TARGET/release/bundle/$BUNDLE, found: $*"
+            exit 1
+          fi
+          mkdir installers
+          cp "$1" "installers/$ASSET"
+          ls -la installers
+
+      # Looks at the app as people get it: the bundle in the image must be
+      # whole, signed, and built for the right processor.
+      - name: Check the app inside the dmg (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mount="$RUNNER_TEMP/soffy-dmg"
+          hdiutil attach "installers/$ASSET" -nobrowse -readonly -mountpoint "$mount" > /dev/null
+          app="$mount/Soffy.app"
+          binary=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+          case "$TARGET" in aarch64-*) arch=arm64 ;; *) arch=x86_64 ;; esac
+          codesign --verify --deep --strict "$app"
+          built=$(lipo -archs "$app/Contents/MacOS/$binary")
+          hdiutil detach "$mount" -quiet
+          if [ "$built" != "$arch" ]; then
+            echo "::error::$ASSET holds an app for $built, not $arch."
+            exit 1
+          fi
+
+      # Installs the app the way the README's one-line install does, but from
+      # the installer built above, then starts what was installed and checks
+      # that it stays up. The Intel Mac build is not started: its runner is an
+      # Apple Silicon one.
+      - name: Install with install.sh and start the app (macOS, Linux)
+        if: matrix.install == 'sh'
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory installers > /dev/null 2>&1 &
+          server=$!
+          curl -fs -o /dev/null --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8765/
+          export SOFFY_DOWNLOAD_BASE=http://127.0.0.1:8765
+          export SOFFY_INSTALL_DIR="$RUNNER_TEMP/soffy-installed"
+          sh install.sh
+          kill $server
+
+          export SOFFY_DATA_DIR="$RUNNER_TEMP/soffy-data"
+          if [ "$RUNNER_OS" = macOS ]; then
+            app="$SOFFY_INSTALL_DIR/Soffy.app"
+            binary=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+            "$app/Contents/MacOS/$binary" &
+          else
+            # The runner has no FUSE, which an AppImage normally mounts itself
+            # with, and no display.
+            APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run --auto-servernum "$SOFFY_INSTALL_DIR/soffy" &
+          fi
+          started=$!
+          sleep 15
+          if ! kill -0 $started 2> /dev/null; then
+            echo "::error::Soffy ended on its own right after it was started."
+            exit 1
+          fi
+          kill $started
+
+      # Windows PowerShell, not PowerShell 7: it is what people have, and the
+      # script is fed to it the way `irm | iex` does.
+      - name: Install with install.ps1 and start the app (Windows)
+        if: matrix.install == 'ps1'
+        shell: powershell
+        run: |
+          $server = Start-Process python -PassThru -WindowStyle Hidden -ArgumentList '-m', 'http.server', '8765', '--bind', '127.0.0.1', '--directory', 'installers'
+          Start-Sleep -Seconds 3
+          $env:SOFFY_DOWNLOAD_BASE = 'http://127.0.0.1:8765'
+          Get-Content install.ps1 -Raw | Invoke-Expression
+          Stop-Process -Id $server.Id -ErrorAction SilentlyContinue
+
+          $exe = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Soffy') -Filter *.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -ne 'uninstall.exe' } | Select-Object -First 1
+          if (-not $exe) { throw "The installer did not put the app in $env:LOCALAPPDATA\Soffy." }
+          $env:SOFFY_DATA_DIR = Join-Path $env:RUNNER_TEMP 'soffy-data'
+          $app = Start-Process $exe.FullName -PassThru
+          Start-Sleep -Seconds 15
+          if ($app.HasExited) { throw 'Soffy ended on its own right after it was started.' }
+          Stop-Process -Id $app.Id
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: soffy-${{ matrix.name }}
+          path: installers/*
+          if-no-files-found: error
+
+  # Optional, and apart from the desktop builds: it runs only when the keystore
+  # secret is there, and the draft release does not wait for it to succeed.
+  #
+  # What it takes for granted:
+  # - src-tauri/gen/android (from `tauri android init`) is in the repository,
+  #   and its Gradle project does not sign the release build on its own: the
+  #   APK is signed here instead.
+  # - The keystore holds one key, whose password is the keystore's.
+  # - The runner image has the Android SDK, an NDK and Java 17.
+  android:
+    name: Build (Android)
+    needs: plan
+    if: needs.plan.outputs.android == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install Rust with the Android targets
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+
+      - run: pnpm install --frozen-lockfile
+
+      # Tauri looks for the NDK under NDK_HOME; the image names it otherwise.
+      - name: Build the APK
+        run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          pnpm tauri android build --apk
+
+      - name: Sign the APK
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -- src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk
+          if [ $# -ne 1 ] || [ ! -f "$1" ]; then
+            echo "::error::Expected one universal release APK, found: $*"
+            exit 1
+          fi
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          keystore="$RUNNER_TEMP/soffy.keystore"
+          printf '%s' "$ANDROID_KEYSTORE" | base64 --decode > "$keystore"
+          mkdir installers
+          "$tools/zipalign" -f -p 4 "$1" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" sign --ks "$keystore" --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+            --out installers/Soffy-android.apk "$RUNNER_TEMP/aligned.apk"
+          rm -f "$keystore"
+          "$tools/apksigner" verify installers/Soffy-android.apk
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: soffy-android
+          path: installers/Soffy-android.apk
+          if-no-files-found: error
+
+  # Only for a pushed tag: a run started by hand stops at the artifacts.
+  # Waits for the Android job but not for its success: a failed APK leaves the
+  # run red and the desktop installers in the draft.
+  release:
+    name: Draft release
+    needs: [test, build, android]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push'
+      && needs.test.result == 'success' && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: soffy-*
+          path: installers
+          merge-multiple: true
+
+      # Always a draft: publishing is a person's decision.
+      - name: Attach the installers to a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la installers
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" installers/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" installers/* --repo "$GITHUB_REPOSITORY" \
+              --draft --generate-notes --title "Soffy ${GITHUB_REF_NAME#v}"
+          fi

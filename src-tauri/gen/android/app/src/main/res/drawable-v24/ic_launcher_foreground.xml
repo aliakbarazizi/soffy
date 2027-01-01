@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The S-shaped cable of the app icon, drawn in the icon's own 1024 grid and
+     scaled to the size a launcher expects of a mark: well inside the circle
+     every launcher shape leaves visible, with room around it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.078"
+        android:scaleY="0.078"
+        android:translateX="14.064"
+        android:translateY="14.064">
+        <path
+            android:pathData="M676,352C648,300 590,272 512,272C410,272 340,326 340,398C340,474 410,512 512,512C614,512 684,550 684,626C684,698 614,752 512,752C434,752 376,724 348,672"
+            android:strokeLineCap="round"
+            android:strokeWidth="78">
+            <aapt:attr name="android:strokeColor">
+                <gradient
+                    android:endColor="#FF4AA8E8"
+                    android:endX="512"
+                    android:endY="752"
+                    android:startColor="#FF7BE6C0"
+                    android:startX="512"
+                    android:startY="272"
+                    android:type="linear" />
+            </aapt:attr>
+        </path>
+        <path
+            android:fillColor="#FF10151B"
+            android:pathData="M618,352a58,58 0,1 0,116 0a58,58 0,1 0,-116 0z"
+            android:strokeColor="#FF7BE6C0"
+            android:strokeWidth="30" />
+        <path
+            android:fillColor="#FF10151B"
+            android:pathData="M290,672a58,58 0,1 0,116 0a58,58 0,1 0,-116 0z"
+            android:strokeColor="#FF4AA8E8"
+            android:strokeWidth="30" />
+    </group>
+</vector>

@@ -1,0 +1,35 @@
+[package]
+name = "soffy-core"
+description = "Soffy's vault, sync and SSH core, shared by the desktop and mobile apps"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+aes = "0.9"
+aes-gcm = "0.11.1"
+base64 = "0.23.1"
+cbc = "0.2"
+des = "0.9"
+getrandom = "0.4.4"
+indexmap = { version = "2.15.0", features = ["serde"] }
+md5 = "0.8"
+pkcs5 = { version = "0.8", features = ["sha1-insecure", "3des"] }
+regex = "1.13.2"
+russh = { version = "0.67.1", default-features = false, features = ["ring", "flate2", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "kex-mlkem", "kex-mlkem-nistp", "key-ecdsa", "key-rsa", "key-encryption", "hash-sha1"] }
+russh-sftp = "4.0.0"
+scrypt = "0.12.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.158", features = ["preserve_order"] }
+sha2 = "0.11.3"
+subtle = "2.6.1"
+tokio = { version = "1.55.1", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "fs", "macros"] }
+unicode-normalization = "0.1.26"
+uuid = { version = "1.30.1", features = ["v4"] }
+zeroize = "1.9.2"
+
+[dev-dependencies]
+tempfile = "3.27.0"

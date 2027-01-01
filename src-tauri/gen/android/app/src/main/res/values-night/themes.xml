@@ -1,0 +1,7 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- The app has one look, a dark one, in both system themes. The window's
+         own colour shows behind the system bars and before the page draws. -->
+    <style name="Theme.soffy" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/window</item>
+    </style>
+</resources>
